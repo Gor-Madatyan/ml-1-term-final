@@ -1,8 +1,8 @@
 """Minimal preprocessing shared by every baseline model.
 
 Deliberately simple: drop redundant columns, fill missing values with the most
-frequent value, one-hot encode categoricals, standardize numerics. No feature
-engineering, so later improvements can be measured against it.
+frequent value, one-hot encode categoricals, standardize numerics. The only option
+is one-hot ratings, which the linear baseline needs to avoid clear underfitting.
 """
 
 from pathlib import Path
@@ -56,8 +56,13 @@ def load_split(name: str) -> tuple[pd.DataFrame, pd.Series]:
     return X, y
 
 
-def make_preprocessor() -> ColumnTransformer:
-    """Unfitted transformer; fit it inside a pipeline so CV folds don't leak."""
+def make_preprocessor(onehot_ratings: bool = False) -> ColumnTransformer:
+    """Unfitted transformer; fit it inside a pipeline so CV folds don't leak.
+
+    With `onehot_ratings`, each rating score gets its own column instead of sharing
+    one linear scale. Linear models need this: satisfaction jumps at certain scores
+    rather than rising evenly. The information given to the model stays the same.
+    """
     categorical: Pipeline = make_pipeline(
         SimpleImputer(strategy="most_frequent"),
         OneHotEncoder(drop="if_binary", handle_unknown="ignore", sparse_output=False),
@@ -65,6 +70,18 @@ def make_preprocessor() -> ColumnTransformer:
     numeric: Pipeline = make_pipeline(
         SimpleImputer(strategy="most_frequent"), StandardScaler()
     )
+    if not onehot_ratings:
+        return ColumnTransformer(
+            [("cat", categorical, CATEGORICAL), ("num", numeric, NUMERIC + RATINGS)]
+        )
+    ratings: Pipeline = make_pipeline(
+        SimpleImputer(strategy="most_frequent"),
+        OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+    )
     return ColumnTransformer(
-        [("cat", categorical, CATEGORICAL), ("num", numeric, NUMERIC + RATINGS)]
+        [
+            ("cat", categorical, CATEGORICAL),
+            ("num", numeric, NUMERIC),
+            ("rating", ratings, RATINGS),
+        ]
     )
