@@ -6,7 +6,7 @@ Dataset: [Airline Passenger Satisfaction](https://www.kaggle.com/datasets/teejma
 
 ## Current status
 
-EDA is done and **default baselines** are in place (see [Baselines](#baselines)). Feature engineering and tuning have not started yet.
+EDA is done and **default baselines** are in place (see [Baselines](#baselines)). Feature engineering and tuning have not started yet. The plan for them is in [Directions](#directions).
 
 What exists:
 
@@ -86,7 +86,7 @@ The ratings also need these encoding steps:
 | **Keep** | `Customer Type`, `Age`, `Type of Travel`, `Class`, `Flight Distance`, `Departure Delay in Minutes`, and the remaining 12 ratings |
 | **Add** | `*_is_na` flags for ratings, `n_na_ratings` |
 
-For gradient boosting, dropping the weak columns changes little: trees ignore uninformative features. The decision matters mainly for the logistic regression baseline. Drop candidates stay in until feature importance or an ablation in CV confirms they don't help.
+For tree models, dropping the weak columns should change little: trees mostly ignore uninformative features. The decision matters mainly for the logistic regression baseline. Drop candidates stay in until feature importance or an ablation in CV confirms they don't help.
 
 ## Baselines
 
@@ -111,6 +111,79 @@ Preprocessing (`src/preprocessing.py`):
 **Known weakness:** filling the `0` ratings discards signal. Leaving them as plain `0` instead changes accuracy as follows: random forest 0.9559 → 0.9621, but logistic regression 0.8860 → 0.8748. The N/A flags proposed above are the natural first improvement to test.
 
 To compare a new model fairly, score it with `evaluate()` from `src/evaluation.py`, which uses the same folds. Per-fold scores are in `reports/baseline_folds.csv`.
+
+## Directions
+
+Each direction starts from one baseline model, fixes what holds that model back, and ends with one tuned pipeline. Comparing the finalists on the same folds gives the final setup. Everything here is a plan: nothing below has been tested yet unless a score is given.
+
+| # | Baseline model | Start (CV accuracy) | What holds it back | Main lever |
+|---|---|---|---|---|
+| [A](#a-logistic-regression-build-the-non-linearity-by-hand) | Logistic regression | 0.8860 | Underfits: cannot express steps, curves or interactions | Feature engineering |
+| [B](#b-k-nearest-neighbors-fix-the-distance) | k-nearest neighbors | 0.9222 | Every feature counts equally in the distance, even noise | Feature selection and weighting |
+| [C](#c-decision-tree-control-the-growth) | Decision tree | 0.9385 | Overfits: 100% train accuracy | Pruning |
+| [D](#d-random-forest-keep-the-na-signal-and-regularize) | Random forest | 0.9559 | Filled `0` ratings hide signal; fully grown trees | N/A encoding, leaf size |
+
+**Suggested order:** shared step → D → A → C → B. D is the likeliest winner. A and C are worth finishing even if they lose, because they are the interpretable models for the report.
+
+### Shared step: encode the N/A ratings
+
+All directions need this, so do it once in `src/preprocessing.py` as an option next to the baseline preprocessing. Compare two encodings of the `0` ratings:
+
+1. **Fill + flags:** most-frequent fill, plus `*_is_na` flags and `n_na_ratings`.
+2. **Zero kept:** `0` stays on the scale. Only for trees; it already gives random forest 0.9621 but hurts logistic regression.
+
+Compute `n_na_ratings` before filling. Flags for ratings with only a handful of zeros (1–14 rows) are mostly noise, so try keeping only the five with 400+ zeros: time convenient, online booking, wifi, online boarding and leg room.
+
+### A. Logistic regression: build the non-linearity by hand
+
+- **Why:** train and validation accuracy are equal (0.886), so it needs better features, not more regularization. N/A flags alone reached about 0.90 in the EDA.
+- **Data:** add one group at a time, in this order:
+  1. N/A flags and `n_na_ratings`.
+  2. One-hot ratings instead of a linear scale (satisfaction jumps at 4–5, and wifi = 5 is 99% satisfied). A one-hot `0` level replaces that rating's flag.
+  3. `Class × Type of Travel` and `Customer Type × Type of Travel` interactions.
+  4. Splines or bins for `Age`; `log1p` for `Flight Distance`; delay as 0 / 1–15 / >15 minutes.
+  5. Interactions between `Type of Travel` and the top ratings (online boarding, wifi).
+- **Model:** tune `C` on a log scale (0.01–100) with L2. Then try L1 to see which features survive, which also tests the drop candidates.
+- **Done when:** a new feature group no longer improves the score. Keep the result as the interpretable reference.
+
+### B. k-nearest neighbors: fix the distance
+
+- **Why:** after standardization, `Gender` and `Gate location` weigh as much as `Online boarding`.
+- **Data:** fill + flags; `log1p` distance and delay; remove `Gender`, `Gate location` and `Departure/Arrival time convenient` one by one. Then multiply the scaled features by their mutual information, computed inside the fold. As an alternative, replace the correlated clusters with cluster means or PCA.
+- **Model:** tune `n_neighbors` (5–50), `weights` (uniform, distance) and `p` (1, 2).
+- **Done when:** it is clear whether weighting closes the gap to the forest. If not, stop: prediction is also slow on this much data.
+
+### C. Decision tree: control the growth
+
+- **Why:** there is a 6-point gap between train (1.00) and validation (0.9385) accuracy.
+- **Data:** compare zero kept with fill + flags. No scaling, `log1p` or bins needed.
+- **Model:** tune `min_samples_leaf` (5–100) and `max_depth` (6–20), or prune with `ccp_alpha`. Compare `gini` and `entropy`.
+- **Done when:** the gap is small without losing validation accuracy. Also save a shallow tree (depth 3–4) as a readable picture of the main rules.
+
+### D. Random forest: keep the N/A signal and regularize
+
+- **Why:** it is the best model in the baseline table, and keeping the zeros already lifts it from 0.9559 to 0.9621.
+- **Data:** compare zero kept, fill + flags, and both with `n_na_ratings`. Then use permutation importance on validation folds to test the drop candidates.
+- **Model:** set `n_estimators` to 300–500, then tune `max_features` (`sqrt`, 0.3, 0.5), `min_samples_leaf` (1–10) and `max_depth`. Try `ExtraTreesClassifier` with the same settings.
+- **Done when:** more trees or a wider search no longer help. A train accuracy near 1.0 is normal for a forest, so judge it by validation score only.
+
+### Choosing the final setup
+
+1. **Same folds:** score every experiment with `evaluate()`, and keep all fitted steps (fills, scaling, feature selection, weights) inside the pipeline.
+2. **One change at a time:** settle the data first, then tune the model on the winning data.
+3. **Keep a change only if it is real:** mean accuracy rises by at least 0.001 and at least 4 of the 5 folds improve. Use ROC-AUC, then F1, to break ties; if still tied, take the simpler setup.
+4. **Log every run** in `reports/`, including the ones that did not help.
+5. **Retest the winning data steps** on the other finalists when they apply. The best setup may combine one direction's features with another direction's model.
+6. **Test split once:** choose the winner on CV, refit it on all of train, then score it on test a single time. Many experiments on the same folds make CV scores slightly optimistic, so expect test to be a little lower.
+
+Results (tuned CV scores, fill in as directions finish):
+
+| Direction | Best data setup | Best parameters | Accuracy | F1 | ROC-AUC | Verdict |
+|---|---|---|---|---|---|---|
+| A. Logistic regression | | | | | | |
+| B. k-nearest neighbors | | | | | | |
+| C. Decision tree | | | | | | |
+| D. Random forest | | | | | | |
 
 ## Project structure
 
