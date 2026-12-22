@@ -13,15 +13,21 @@ def make_cv() -> StratifiedKFold:
     return StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
 
 
-def evaluate(pipeline: BaseEstimator, X: pd.DataFrame, y: pd.Series) -> pd.DataFrame:
-    """Cross-validate a full pipeline; return one row of scores per fold."""
+def evaluate(
+    pipeline: BaseEstimator, X: pd.DataFrame, y: pd.Series, train_score: bool = True
+) -> pd.DataFrame:
+    """Cross-validate a full pipeline; return one row of scores per fold.
+
+    `train_score=False` leaves train accuracy empty. Use it for k-NN, where scoring
+    the training rows takes most of the time.
+    """
     scores = cross_validate(
         pipeline,
         X,
         y,
         cv=make_cv(),
         scoring=METRICS,
-        return_train_score=True,
+        return_train_score=train_score,
         n_jobs=-1,
         error_score="raise",
     )
@@ -29,7 +35,7 @@ def evaluate(pipeline: BaseEstimator, X: pd.DataFrame, y: pd.Series) -> pd.DataF
         {
             "fold": range(len(scores["fit_time"])),
             **{m: scores[f"test_{m}"] for m in METRICS},
-            "train_accuracy": scores["train_accuracy"],
+            "train_accuracy": scores.get("train_accuracy", float("nan")),
             "fit_seconds": scores["fit_time"],
         }
     )

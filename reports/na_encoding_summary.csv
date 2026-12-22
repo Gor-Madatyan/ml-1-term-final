@@ -1,0 +1,6 @@
+model,encoding,baseline,accuracy,std,gain,folds improved,f1,roc_auc,gap
+Logistic regression,zero kept,0.9188,0.9337,0.0005,0.0149,5,0.9226,0.9789,0.0002
+k-nearest neighbors,fill + 5 flags + count,0.9251,0.9380,0.0012,0.0128,5,0.9268,0.9812,0.0087
+Decision tree,zero kept,0.9451,0.9511,0.0012,0.0060,5,0.9427,0.9879,0.0093
+Random forest,zero kept,0.9465,0.9545,0.0008,0.0080,5,0.9466,0.9922,0.0090
+Random forest (default),zero kept,0.9559,0.9621,0.0005,0.0062,5,0.9555,0.9936,0.0379

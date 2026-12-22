@@ -6,7 +6,7 @@ Dataset: [Airline Passenger Satisfaction](https://www.kaggle.com/datasets/teejma
 
 ## Current status
 
-EDA is done and **baselines** are in place (see [Baselines](#baselines)). Feature engineering and tuning have not started yet. The plan for them is in [Directions](#directions).
+EDA is done and **baselines** are in place (see [Baselines](#baselines)). The first feature step, [encoding the N/A ratings](#shared-step-encode-the-na-ratings-done), is done and helps every model. The remaining feature engineering and tuning are planned in [Directions](#directions).
 
 What exists:
 
@@ -14,6 +14,7 @@ What exists:
 - A script that downloads the dataset from Kaggle into `data/raw/`.
 - An EDA notebook covering data quality, the target, categorical and numeric features, missing values, the service ratings, train/test comparison, and a quick untuned baseline. It ends with a summary table of findings and what they mean for modeling.
 - A baselines notebook that walks through minimal preprocessing and cross-validates simple, lightly regularized models on it.
+- An N/A encoding notebook that compares ways to keep the "not applicable" ratings visible to each model.
 
 ## Feature groups and selection (from EDA)
 
@@ -121,62 +122,65 @@ With library defaults the scores were:
 
 These were validation scores too, so they were not inflated by the memorization. The default forest really is 0.9 points better on unseen folds than the regularized one: **a tuned forest should beat 0.9559, not just 0.9465.**
 
-**Known weakness:** filling the `0` ratings discards signal. Leaving them as plain `0` instead changes accuracy as follows: random forest 0.9465 → 0.9545, logistic regression 0.9188 → 0.9337 (there `0` becomes its own one-hot column). The N/A flags proposed above are the natural first improvement to test.
+**Known weakness:** filling the `0` ratings discards signal. Leaving them as plain `0` instead changes accuracy as follows: random forest 0.9465 → 0.9545, logistic regression 0.9188 → 0.9337 (there `0` becomes its own one-hot column). This is fixed in the [shared step](#shared-step-encode-the-na-ratings-done) below.
 
 To compare a new model fairly, score it with `evaluate()` from `src/evaluation.py`, which uses the same folds. Per-fold scores are in `reports/baseline_folds.csv`.
 
 ## Directions
 
-Each direction starts from one baseline model, fixes what holds that model back, and ends with one tuned pipeline. Comparing the finalists on the same folds gives the final setup. Everything here is a plan: nothing below has been tested yet unless a score is given.
+Each direction starts from one baseline model, fixes what holds that model back, and ends with one tuned pipeline. Comparing the finalists on the same folds gives the final setup. The shared step is done; the rest is a plan, not tested yet unless a score is given.
 
-| # | Baseline model | Start (CV accuracy) | What holds it back | Main lever |
+| # | Baseline model | Start (CV accuracy, after the N/A step) | What holds it back | Main lever |
 |---|---|---|---|---|
-| [A](#a-logistic-regression-build-the-non-linearity-by-hand) | Logistic regression | 0.9188 | Cannot express curves or interactions; filled `0` ratings hide signal | Feature engineering |
-| [B](#b-k-nearest-neighbors-fix-the-distance) | k-nearest neighbors | 0.9251 | Every feature counts equally in the distance, even noise | Feature selection and weighting |
-| [C](#c-decision-tree-control-the-growth) | Decision tree | 0.9451 | One tree is unstable; only leaf size is limited so far | Pruning |
-| [D](#d-random-forest-keep-the-na-signal-and-regularize) | Random forest | 0.9465 (default: 0.9559) | Filled `0` ratings hide signal | N/A encoding, `max_features`, leaf size |
+| [A](#a-logistic-regression-build-the-non-linearity-by-hand) | Logistic regression | 0.9337 | Cannot express curves or interactions | Feature engineering |
+| [B](#b-k-nearest-neighbors-fix-the-distance) | k-nearest neighbors | 0.9380 | Every feature counts equally in the distance, even noise | Feature selection and weighting |
+| [C](#c-decision-tree-control-the-growth) | Decision tree | 0.9511 | One tree is unstable; only leaf size is limited so far | Pruning |
+| [D](#d-random-forest-tune-and-regularize) | Random forest | 0.9545 (default: 0.9621) | Weak features dilute the random splits; leaf limit costs accuracy | `max_features`, leaf size |
 
-**Suggested order:** shared step → D → A → C → B. D is the likeliest winner. A and C are worth finishing even if they lose, because they are the interpretable models for the report.
+**Suggested order:** D → A → C → B. D is the likeliest winner. A and C are worth finishing even if they lose, because they are the interpretable models for the report.
 
-### Shared step: encode the N/A ratings
+### Shared step: encode the N/A ratings (done)
 
-All directions need this, so do it once in `src/preprocessing.py` as an option next to the baseline preprocessing. Compare two encodings of the `0` ratings:
+Notebook: [`notebooks/03_na_encoding.ipynb`](notebooks/03_na_encoding.ipynb). Six encodings were compared for each model on the baseline folds. The table shows the simplest one that no other beats by the [keep rule](#choosing-the-final-setup).
 
-1. **Fill + flags:** most-frequent fill, plus `*_is_na` flags and `n_na_ratings`.
-2. **Zero kept:** `0` stays on the scale. Only for trees; it already lifts the forest (0.9465 → 0.9545). On a linear scale it hurts logistic regression, but with one-hot ratings it works as an extra level (0.9337).
+| Model | Best encoding | `make_preprocessor` options | Baseline | Accuracy | ROC-AUC | Gap |
+|---|---|---|---|---|---|---|
+| Random forest | zero kept | `keep_zeros=True` | 0.9465 | 0.9545 ± 0.0008 | 0.9922 | 0.009 |
+| Random forest (default settings) | zero kept | `keep_zeros=True` | 0.9559 | **0.9621 ± 0.0005** | 0.9936 | 0.038 |
+| Decision tree | zero kept | `keep_zeros=True` | 0.9451 | 0.9511 ± 0.0012 | 0.9879 | 0.009 |
+| k-nearest neighbors | fill + 5 flags + count | `na_flags=NA_RATINGS, na_count=True` | 0.9251 | 0.9380 ± 0.0012 | 0.9812 | 0.009 |
+| Logistic regression | zero kept, one-hot | `onehot_ratings=True, keep_zeros=True` | 0.9188 | 0.9337 ± 0.0005 | 0.9789 | 0.000 |
 
-Compute `n_na_ratings` before filling. Flags for ratings with only a handful of zeros (1–14 rows) are mostly noise, so try keeping only the five with 400+ zeros: time convenient, online booking, wifi, online boarding and leg room.
+All gains hold on 5 of 5 folds. Flags for the nine rarely skipped ratings do not help. Per-fold scores for every encoding are in `reports/na_encoding_folds.csv`.
 
 ### A. Logistic regression: build the non-linearity by hand
 
-- **Why:** train and validation accuracy are equal (0.919), so it needs better features, not more regularization. One-hot ratings are already in the baseline and gave +3.3 points.
-- **Data:** add one group at a time, in this order:
-  1. N/A flags and `n_na_ratings`.
-  2. A one-hot `0` level per rating instead of fill + flag (already 0.9337).
-  3. `Class × Type of Travel` and `Customer Type × Type of Travel` interactions.
-  4. Splines or bins for `Age`; `log1p` for `Flight Distance`; delay as 0 / 1–15 / >15 minutes.
-  5. Interactions between `Type of Travel` and the top ratings (online boarding, wifi).
+- **Why:** train and validation accuracy are equal (0.934), so it needs better features, not more regularization. One-hot ratings (+3.3 points) and the N/A level (+1.5) are already in.
+- **Data:** start from one-hot ratings with zeros kept, then add one group at a time, in this order:
+  1. `Class × Type of Travel` and `Customer Type × Type of Travel` interactions.
+  2. Splines or bins for `Age`; `log1p` for `Flight Distance`; delay as 0 / 1–15 / >15 minutes.
+  3. Interactions between `Type of Travel` and the top ratings (online boarding, wifi).
 - **Model:** tune `C` on a log scale (0.01–100) with L2. Then try L1 to see which features survive, which also tests the drop candidates.
 - **Done when:** a new feature group no longer improves the score. Keep the result as the interpretable reference.
 
 ### B. k-nearest neighbors: fix the distance
 
 - **Why:** after standardization, `Gender` and `Gate location` weigh as much as `Online boarding`.
-- **Data:** fill + flags; `log1p` distance and delay; remove `Gender`, `Gate location` and `Departure/Arrival time convenient` one by one. Then multiply the scaled features by their mutual information, computed inside the fold. As an alternative, replace the correlated clusters with cluster means or PCA.
+- **Data:** start from fill + 5 flags + count; `log1p` distance and delay; remove `Gender`, `Gate location` and `Departure/Arrival time convenient` one by one. Then multiply the scaled features by their mutual information, computed inside the fold. As an alternative, replace the correlated clusters with cluster means or PCA.
 - **Model:** tune `n_neighbors` (5–50), `weights` (uniform, distance) and `p` (1, 2).
 - **Done when:** it is clear whether weighting closes the gap to the forest. If not, stop: prediction is also slow on this much data.
 
 ### C. Decision tree: control the growth
 
 - **Why:** the default tree had a 6-point gap between train (1.00) and validation (0.9385) accuracy. `min_samples_leaf=20` already cuts it to 1 point (0.9451); joint tuning may do better.
-- **Data:** compare zero kept with fill + flags. No scaling, `log1p` or bins needed.
+- **Data:** zero kept (0.9511). No scaling, `log1p` or bins needed.
 - **Model:** tune `min_samples_leaf` (5–100) and `max_depth` (6–20), or prune with `ccp_alpha`. Compare `gini` and `entropy`.
 - **Done when:** the gap is small without losing validation accuracy. Also save a shallow tree (depth 3–4) as a readable picture of the main rules.
 
-### D. Random forest: keep the N/A signal and regularize
+### D. Random forest: tune and regularize
 
-- **Why:** it is the best model in the baseline table, and keeping the zeros lifts it further: 0.9465 → 0.9545 regularized, 0.9559 → 0.9621 with default settings.
-- **Data:** compare zero kept, fill + flags, and both with `n_na_ratings`. Then use permutation importance on validation folds to test the drop candidates.
+- **Why:** it is the best model in the baseline table, and stays so after the N/A step: 0.9545 regularized, 0.9621 with default settings. The tuned forest has to beat 0.9621.
+- **Data:** zero kept. Use permutation importance on validation folds to test the drop candidates.
 - **Model:** set `n_estimators` to 300–500, then tune `max_features` (`sqrt`, 0.3, 0.5), `min_samples_leaf` (1–10) and `max_depth`. Try `ExtraTreesClassifier` with the same settings.
 - **Done when:** more trees or a wider search no longer help. A train accuracy near 1.0 is normal for a forest, so judge it by validation score only.
 
@@ -207,8 +211,9 @@ Results (tuned CV scores, fill in as directions finish):
 │   └── processed/        # for cleaned / feature-engineered data (empty for now)
 ├── notebooks/
 │   ├── 01_eda.ipynb      # exploratory data analysis
-│   └── 02_baselines.ipynb  # baseline models on minimal preprocessing
-├── reports/              # baseline scores (per fold and mean)
+│   ├── 02_baselines.ipynb  # baseline models on minimal preprocessing
+│   └── 03_na_encoding.ipynb  # ways to encode the "not applicable" ratings
+├── reports/              # scores per experiment (per fold and summary)
 ├── src/
 │   ├── download_data.py  # fetches the Kaggle dataset into data/raw/
 │   ├── evaluation.py     # shared CV folds and metrics
@@ -246,6 +251,8 @@ Re-run the baselines notebook from the command line (about 5 minutes; also rewri
 ```bash
 uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_baselines.ipynb
 ```
+
+The N/A encoding notebook runs the same way, with `notebooks/03_na_encoding.ipynb` (also about 5 minutes).
 
 Lint and format with ruff:
 
