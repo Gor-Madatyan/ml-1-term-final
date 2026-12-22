@@ -6,13 +6,14 @@ Dataset: [Airline Passenger Satisfaction](https://www.kaggle.com/datasets/teejma
 
 ## Current status
 
-The project is at the **exploratory data analysis** stage. Modeling has not started yet.
+EDA is done and **default baselines** are in place (see [Baselines](#baselines)). Feature engineering and tuning have not started yet.
 
 What exists:
 
 - Environment setup with [uv](https://docs.astral.sh/uv/) (Python 3.12).
 - A script that downloads the dataset from Kaggle into `data/raw/`.
 - An EDA notebook covering data quality, the target, categorical and numeric features, missing values, the service ratings, train/test comparison, and a quick untuned baseline. It ends with a summary table of findings and what they mean for modeling.
+- A baselines notebook that walks through minimal preprocessing and cross-validates the default models on it.
 
 ## Feature groups and selection (from EDA)
 
@@ -87,6 +88,30 @@ The ratings also need these encoding steps:
 
 For gradient boosting, dropping the weak columns changes little: trees ignore uninformative features. The decision matters mainly for the logistic regression baseline. Drop candidates stay in until feature importance or an ablation in CV confirms they don't help.
 
+## Baselines
+
+Step-by-step notebook: [`notebooks/02_baselines.ipynb`](notebooks/02_baselines.ipynb).
+
+The reference point for later improvements: library-default models, all trained on the same minimally preprocessed data. Scores are means over 5-fold stratified CV on the train split (± is the standard deviation across folds). The test split has not been used.
+
+Preprocessing (`src/preprocessing.py`):
+
+- **Drop** `Unnamed: 0`, `id`, `Arrival Delay in Minutes`. The drop candidates (`Gender`, `Gate location`, ...) stay in.
+- **Fill missing with the most frequent value**, fitted inside each fold. With arrival delay gone, the only missing values are the `0` = "not applicable" ratings (7.9% of rows).
+- One-hot encode categoricals, standardize numerics.
+
+| Model | Accuracy | F1 (satisfied) | ROC-AUC | Train accuracy |
+|---|---|---|---|---|
+| Random forest | 0.9559 ± 0.0008 | 0.9480 | 0.9917 | 1.0000 |
+| Decision tree | 0.9385 ± 0.0020 | 0.9292 | 0.9377 | 1.0000 |
+| k-nearest neighbors | 0.9222 ± 0.0019 | 0.9076 | 0.9657 | 0.9445 |
+| Logistic regression | 0.8860 ± 0.0033 | 0.8676 | 0.9518 | 0.8862 |
+| Dummy (majority class) | 0.5667 ± 0.0000 | 0.0000 | 0.5000 | 0.5667 |
+
+**Known weakness:** filling the `0` ratings discards signal. Leaving them as plain `0` instead changes accuracy as follows: random forest 0.9559 → 0.9621, but logistic regression 0.8860 → 0.8748. The N/A flags proposed above are the natural first improvement to test.
+
+To compare a new model fairly, score it with `evaluate()` from `src/evaluation.py`, which uses the same folds. Per-fold scores are in `reports/baseline_folds.csv`.
+
 ## Project structure
 
 ```
@@ -95,9 +120,13 @@ For gradient boosting, dropping the weak columns changes little: trees ignore un
 │   ├── raw/              # downloaded CSVs (train.csv, test.csv), git-ignored
 │   └── processed/        # for cleaned / feature-engineered data (empty for now)
 ├── notebooks/
-│   └── 01_eda.ipynb      # exploratory data analysis
+│   ├── 01_eda.ipynb      # exploratory data analysis
+│   └── 02_baselines.ipynb  # default models on minimal preprocessing
+├── reports/              # baseline scores (per fold and mean)
 ├── src/
-│   └── download_data.py  # fetches the Kaggle dataset into data/raw/
+│   ├── download_data.py  # fetches the Kaggle dataset into data/raw/
+│   ├── evaluation.py     # shared CV folds and metrics
+│   └── preprocessing.py  # column drops, imputation, encoding, scaling
 ├── pyproject.toml        # dependencies and the `download-data` command
 └── uv.lock
 ```
@@ -125,6 +154,12 @@ uv run jupyter lab notebooks/01_eda.ipynb
 ```
 
 Or open it in VS Code and select the `.venv` interpreter as the kernel. The notebook reads data from `../data/raw/`, so run the download step first.
+
+Re-run the baselines notebook from the command line (about a minute; also rewrites `reports/`):
+
+```bash
+uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_baselines.ipynb
+```
 
 Lint and format with ruff:
 
