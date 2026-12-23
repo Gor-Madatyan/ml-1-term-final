@@ -92,8 +92,10 @@ The reference point for later improvements: simple models on the same minimally 
 Preprocessing (`src/preprocessing.py`):
 
 - **Drop** `Unnamed: 0`, `id`, `Arrival Delay in Minutes`. The drop candidates (`Gender`, `Gate location`, ...) stay in.
-- **Fill missing with the most frequent value**, fitted inside each fold. With arrival delay gone, the only missing values are the `0` = "not applicable" ratings (7.9% of rows).
+- **No imputation.** Arrival delay was the only column with missing values. The `0` = "not applicable" ratings (7.9% of rows) stay as `0`.
 - One-hot encode categoricals, standardize numerics.
+
+The scores below are from the full train split with the **earlier preprocessing**, which filled the `0` ratings with the most frequent value. They need a refresh with `N_ROWS = None` in the notebook. Until then the notebook trains on a 20,000-row sample for speed.
 
 Settings: for overfitting models, one parameter is raised to the weakest setting tried that brings the train–validation gap down to about 1 point. The sweeps are in the notebook.
 
@@ -194,7 +196,7 @@ Results (tuned CV scores, fill in as directions finish):
 ├── src/
 │   ├── download_data.py  # fetches the Kaggle dataset into data/raw/
 │   ├── evaluation.py     # shared CV folds and metrics
-│   └── preprocessing.py  # column drops, imputation, encoding, scaling
+│   └── preprocessing.py  # column drops, encoding, scaling, row sampling
 ├── pyproject.toml        # dependencies and the `download-data` command
 └── uv.lock
 ```
@@ -223,7 +225,7 @@ uv run jupyter lab notebooks/01_eda.ipynb
 
 Or open it in VS Code and select the `.venv` interpreter as the kernel. The notebook reads data from `../data/raw/`, so run the download step first.
 
-Re-run the baselines notebook from the command line (about 5 minutes; also rewrites `reports/`):
+Re-run the baselines notebook from the command line (also rewrites `reports/`; about 5 minutes with `N_ROWS = None`, faster on the default sample):
 
 ```bash
 uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_baselines.ipynb
