@@ -43,6 +43,27 @@ The random forest was chosen by cross-validation, fitted on all train rows and s
 |---|---|---|
 | **0.9645** | 0.9589 | 0.9949 |
 
+## Web app
+
+A Svelte and TypeScript frontend with a FastAPI backend serving the final random forest. Each of the 200 seats in the plane is one tree: edit the passenger and the seats show how every tree votes.
+
+```bash
+docker compose up --build
+```
+
+Then open <http://localhost:8080> (API docs at `/api/docs`). The first start downloads the dataset if `data/raw/` is empty and fits the model, which is then reused until the model code or data changes. Use `WEB_PORT=3000 docker compose up` for another port.
+
+To develop without Docker (after the setup below), run the API and the frontend in two terminals:
+
+```bash
+uv run --group api python -m backend.train
+uv run --group api uvicorn backend.main:app --reload
+```
+
+```bash
+cd frontend && npm install && npm run dev
+```
+
 ## Setup
 
 Requires [uv](https://docs.astral.sh/uv/getting-started/installation/).

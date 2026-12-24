@@ -1,0 +1,94 @@
+:root {
+  --ink: #10233f;
+  --ink-soft: #4a5b76;
+  --page: #f3f7fb;
+  --surface: #ffffff;
+  --line: #cfdbe8;
+  --track: #dfe8f1;
+  --blue: #1267b8;
+  --red: #c8402a;
+  --marigold: #f5a800;
+  --cabin: #14264a;
+  --cabin-line: #5d7099;
+  --display: 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', sans-serif;
+  --gutter: clamp(1.1rem, 4vw, 3.5rem);
+
+  font: 400 1rem/1.55 'B612', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+dd,
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+ol,
+ul {
+  list-style: none;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 750;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: clamp(2.1rem, 3.4vw, 2.9rem);
+}
+
+h3 {
+  font-size: 1.6rem;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 3px solid var(--marigold);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.note {
+  max-width: 62ch;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
