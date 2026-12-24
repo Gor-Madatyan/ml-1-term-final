@@ -87,7 +87,7 @@ For tree models, dropping the weak columns should change little: trees mostly ig
 
 Step-by-step notebook: [`notebooks/02_baselines.ipynb`](notebooks/02_baselines.ipynb).
 
-The reference point for later improvements: simple models on the same minimally preprocessed data, with at most one setting changed from the library defaults so that none of them clearly overfits. Scores are means over 5-fold stratified CV on the train split (± is the standard deviation across folds). The test split has not been used.
+The reference point for later improvements: simple models on the same minimally preprocessed data, with at most one setting changed from the library defaults so that none of them clearly overfits. The two logistic regressions with extra features (polynomial, flags) are an experiment on top of that. Scores are means over 5-fold stratified CV on the train split (± is the standard deviation across folds). The test split has not been used.
 
 Preprocessing (`src/preprocessing.py`):
 
@@ -95,28 +95,35 @@ Preprocessing (`src/preprocessing.py`):
 - **No imputation.** Arrival delay was the only column with missing values. The `0` = "not applicable" ratings (7.9% of rows) stay as `0`.
 - One-hot encode categoricals, standardize numerics.
 
-The scores below are from the full train split with the **earlier preprocessing**, which filled the `0` ratings with the most frequent value. They need a refresh with `N_ROWS = None` in the notebook. Until then the notebook trains on a 20,000-row sample for speed.
+The scores below come from a 20,000-row sample of the train split, which the notebook uses for speed. Set `N_ROWS = None` there to use all rows; the `alpha` values then have to be chosen again, because their effect depends on the number of rows.
 
-Settings: for overfitting models, one parameter is raised to the weakest setting tried that brings the train–validation gap down to about 1 point. The sweeps are in the notebook.
+Settings: for overfitting models, one parameter is raised to the weakest setting tried that brings the train–validation gap down to about 1 point (1.6 for the tree). Lasso does not overfit, so it gets the strongest penalty tried that costs no accuracy. The sweeps are in the notebook.
 
 | Model | Setting | Accuracy | F1 (satisfied) | ROC-AUC | Train accuracy | Gap |
 |---|---|---|---|---|---|---|
-| Random forest | `min_samples_leaf=10` | 0.9465 ± 0.0005 | 0.9369 | 0.9896 | 0.9565 | 0.010 |
-| Decision tree | `min_samples_leaf=20` | 0.9451 ± 0.0019 | 0.9357 | 0.9851 | 0.9556 | 0.011 |
-| k-nearest neighbors | `n_neighbors=11` | 0.9251 ± 0.0020 | 0.9107 | 0.9737 | 0.9349 | 0.010 |
-| Logistic regression | defaults | 0.8860 ± 0.0033 | 0.8676 | 0.9518 | 0.8862 | 0.000 |
-| Dummy (majority class) | – | 0.5667 ± 0.0000 | 0.0000 | 0.5000 | 0.5667 | 0.000 |
+| Logistic regression (polynomial + flags) | polynomial + "rating is `0`" columns, `alpha=10` | 0.9435 ± 0.0024 | 0.9339 | 0.9880 | 0.9487 | 0.005 |
+| Random forest | `min_samples_leaf=10` | 0.9385 ± 0.0045 | 0.9278 | 0.9866 | 0.9495 | 0.011 |
+| Logistic regression (polynomial) | squares + interactions, `alpha=10` | 0.9361 ± 0.0038 | 0.9250 | 0.9838 | 0.9409 | 0.005 |
+| Decision tree | `min_samples_leaf=20` | 0.9325 ± 0.0044 | 0.9211 | 0.9796 | 0.9482 | 0.016 |
+| k-nearest neighbors | `n_neighbors=11` | 0.9152 ± 0.0069 | 0.8977 | 0.9684 | 0.9268 | 0.012 |
+| Logistic regression (lasso) | `alpha=100` | 0.8752 ± 0.0059 | 0.8522 | 0.9256 | 0.8752 | 0.000 |
+| Dummy (majority class) | – | 0.5666 ± 0.0001 | 0.0000 | 0.5000 | 0.5666 | 0.000 |
 
-With library defaults the scores were:
+**Lasso sets 5 of 23 weights to 0** without losing accuracy: `Gender`, `Gate location`, `Food and drink`, `Class_Eco` and `Class_Eco Plus`. This supports dropping `Gender` and `Gate location` in linear models. `Departure/Arrival time convenient` keeps a clear weight. A zero only means the linear model does not need the feature: `Age` is also almost 0, because its effect is not a straight line.
+
+**Polynomial features help logistic regression.** Interactions between features lift the lasso from 0.875 to 0.929, and interactions plus squares to 0.936, with a gain in every fold. Part of the gain comes from ratings of `0` ("not applicable"), which behave nothing like a low rating: almost everyone with a wifi rating of `0` is satisfied. On passengers without any `0` rating, the polynomial model still adds 4.5 points (0.897 → 0.942).
+
+**Marking "not applicable" ratings helps too.** One 0/1 column per rating, saying whether it was `0`, improves every logistic regression in every fold: lasso 0.875 → 0.900, polynomial 0.936 → 0.943. Nearly all of the effect in the lasso comes from the wifi rating. The polynomial version beats the regularized forest in every fold, but not the default forest (0.951).
+
+With library defaults the overfitting models scored:
 
 | Model | Accuracy | Train accuracy | Problem |
 |---|---|---|---|
-| Random forest | 0.9559 | 1.0000 | Fully grown trees memorize the training rows |
-| Decision tree | 0.9385 | 1.0000 | Same |
-| k-nearest neighbors | 0.9222 | 0.9445 | Mild overfitting |
-| Logistic regression | 0.8860 | 0.8862 | Underfits: too simple for the raw features |
+| Random forest | 0.9510 | 1.0000 | Fully grown trees memorize the training rows |
+| Decision tree | 0.9310 | 1.0000 | Same |
+| k-nearest neighbors | 0.9145 | 0.9393 | Mild overfitting |
 
-These were validation scores too, so they were not inflated by the memorization. The default forest really is 0.9 points better on unseen folds than the regularized one: **a tuned forest should beat 0.9559, not just 0.9465.**
+These were validation scores too, so they were not inflated by the memorization. The default forest really is 1.3 points better on unseen folds than the regularized one: **a tuned forest should beat 0.9510, not just 0.9385.**
 
 To compare a new model fairly, score it with `evaluate()` from `src/evaluation.py`, which uses the same folds. Per-fold scores are in `reports/baseline_folds.csv`.
 
@@ -126,21 +133,22 @@ Each direction starts from one baseline model, fixes what holds that model back,
 
 | # | Baseline model | Start (CV accuracy) | What holds it back | Main lever |
 |---|---|---|---|---|
-| [A](#a-logistic-regression-build-the-non-linearity-by-hand) | Logistic regression | 0.8860 | Cannot express curves or interactions | Feature engineering |
-| [B](#b-k-nearest-neighbors-fix-the-distance) | k-nearest neighbors | 0.9251 | Every feature counts equally in the distance, even noise | Feature selection and weighting |
-| [C](#c-decision-tree-control-the-growth) | Decision tree | 0.9451 | One tree is unstable; only leaf size is limited so far | Pruning |
-| [D](#d-random-forest-tune-and-regularize) | Random forest | 0.9465 (default: 0.9559) | Weak features dilute the random splits; leaf limit costs accuracy | `max_features`, leaf size |
+| [A](#a-logistic-regression-build-the-non-linearity-by-hand) | Logistic regression (lasso) | 0.8752 | Cannot express curves or interactions | Feature engineering |
+| [B](#b-k-nearest-neighbors-fix-the-distance) | k-nearest neighbors | 0.9152 | Every feature counts equally in the distance, even noise | Feature selection and weighting |
+| [C](#c-decision-tree-control-the-growth) | Decision tree | 0.9325 | One tree is unstable; only leaf size is limited so far | Pruning |
+| [D](#d-random-forest-tune-and-regularize) | Random forest | 0.9385 (default: 0.9510) | Weak features dilute the random splits; leaf limit costs accuracy | `max_features`, leaf size |
 
 **Suggested order:** D → A → C → B. D is the likeliest winner. A and C are worth finishing even if they lose, because they are the interpretable models for the report.
 
 ### A. Logistic regression: build the non-linearity by hand
 
-- **Why:** train and validation accuracy are equal (0.886), so it needs better features, not more regularization.
+- **Why:** train and validation accuracy are equal (0.875), so it needs better features, not more regularization. A first test confirms it: squares and interactions of all features, plus "rating is `0`" columns, reach 0.943. The goal now is to match that with fewer, readable features.
 - **Data:** add one group at a time, in this order:
-  1. `Class × Type of Travel` and `Customer Type × Type of Travel` interactions.
-  2. Splines or bins for `Age`; `log1p` for `Flight Distance`; delay as 0 / 1–15 / >15 minutes.
-  3. Interactions between `Type of Travel` and the top ratings (online boarding, wifi).
-- **Model:** tune `C` on a log scale (0.01–100) with L2. Then try L1 to see which features survive, which also tests the drop candidates.
+  1. A "rating is `0`" column for the wifi rating, then squares of the ratings.
+  2. `Class × Type of Travel` and `Customer Type × Type of Travel` interactions.
+  3. Splines or bins for `Age`; `log1p` for `Flight Distance`; delay as 0 / 1–15 / >15 minutes.
+  4. Interactions between `Type of Travel` and the top ratings (online boarding, wifi).
+- **Model:** tune the lasso `alpha` on a log scale (1–1000) and check which of the new features keep a non-zero weight.
 - **Done when:** a new feature group no longer improves the score. Keep the result as the interpretable reference.
 
 ### B. k-nearest neighbors: fix the distance
@@ -152,14 +160,14 @@ Each direction starts from one baseline model, fixes what holds that model back,
 
 ### C. Decision tree: control the growth
 
-- **Why:** the default tree had a 6-point gap between train (1.00) and validation (0.9385) accuracy. `min_samples_leaf=20` already cuts it to 1 point (0.9451); joint tuning may do better.
+- **Why:** the default tree had a 7-point gap between train (1.00) and validation (0.9310) accuracy. `min_samples_leaf=20` already cuts it to 1.6 points (0.9325); joint tuning may do better.
 - **Data:** no scaling, `log1p` or bins needed.
 - **Model:** tune `min_samples_leaf` (5–100) and `max_depth` (6–20), or prune with `ccp_alpha`. Compare `gini` and `entropy`.
 - **Done when:** the gap is small without losing validation accuracy. Also save a shallow tree (depth 3–4) as a readable picture of the main rules.
 
 ### D. Random forest: tune and regularize
 
-- **Why:** it is the best model in the baseline table: 0.9465 regularized, 0.9559 with default settings. The tuned forest has to beat 0.9559.
+- **Why:** it is the best model in the baseline table: 0.9385 regularized, 0.9510 with default settings. The tuned forest has to beat 0.9510.
 - **Data:** use permutation importance on validation folds to test the drop candidates.
 - **Model:** set `n_estimators` to 300–500, then tune `max_features` (`sqrt`, 0.3, 0.5), `min_samples_leaf` (1–10) and `max_depth`. Try `ExtraTreesClassifier` with the same settings.
 - **Done when:** more trees or a wider search no longer help. A train accuracy near 1.0 is normal for a forest, so judge it by validation score only.
