@@ -4,20 +4,20 @@ Final exam project for the first-term Machine Learning course. The task is **bin
 
 Dataset: [Airline Passenger Satisfaction](https://www.kaggle.com/datasets/teejmahal20/airline-passenger-satisfaction) (Kaggle) — ~104k train rows and ~26k test rows, 22 features. The test split has labels and serves as the final hold-out.
 
-## Current status
+## Result
 
-EDA is done and **baselines** are in place (see [Baselines](#baselines)). Feature engineering and tuning have not started yet. The plan for them is in [Directions](#directions).
+The final model is a **tuned random forest**. It scores **96.45% accuracy** on the test split (F1 0.959, ROC-AUC 0.995), which was used only once, after the model was chosen. Cross-validation on train gave almost the same accuracy, 96.43%. See [Final test](#final-test).
 
-What exists:
+The project has four steps:
 
-- Environment setup with [uv](https://docs.astral.sh/uv/) (Python 3.12).
-- A script that downloads the dataset from Kaggle into `data/raw/`.
-- An EDA notebook covering data quality, the target, categorical and numeric features, missing values, the service ratings, train/test comparison, and a quick untuned baseline. It ends with a summary table of findings and what they mean for modeling.
-- A baselines notebook that walks through minimal preprocessing and cross-validates simple, lightly regularized models on it.
+1. **EDA** (`notebooks/01_eda.ipynb`): data quality, the target, the features and which of them carry the most signal.
+2. **Baselines** (`notebooks/02_baselines.ipynb`): simple models on minimal preprocessing, as a reference point.
+3. **Tuned models** (`src/models/`): one Python file per model.
+4. **Final test** (`src/final_test.py`): the best model, scored once on the test split.
 
 ## Feature groups and selection (from EDA)
 
-The 22 raw features split into five groups. The service ratings form three clusters of their own. Correlations below are Pearson on the train split. For ratings, `0` is treated as missing (it means "not applicable", see the EDA §6).
+The 22 raw features and two identifier columns split into five groups. The service ratings form three clusters of their own. Correlations below are Pearson on the train split. For these correlations, a rating of `0` is treated as missing (it means "not applicable", see the EDA §6). The models handle it differently: they keep the `0` and get an extra column that marks it (see [Baselines](#baselines)).
 
 ### 1. Identifiers: no signal
 
@@ -30,8 +30,8 @@ The 22 raw features split into five groups. The service ratings form three clust
 
 | Column | Decision | Why |
 |---|---|---|
-| `Customer Type` | keep | Loyal 48% satisfied vs disloyal 24%. The effect only exists for business travel. |
-| `Age` | keep | Non-monotonic: ~20% satisfied at ≤ 20, ~58% at 40–59, ~27% at 60+. Needs bins or splines in linear models. |
+| `Customer Type` | keep | Loyal 48% satisfied vs disloyal 24%. Matters mainly for business travel (71% vs 24%). |
+| `Age` | keep | Non-monotonic: ~20% satisfied at ≤ 20, ~39% at 21–39, ~58% at 40–59, ~27% at 60+. Needs bins or splines in linear models. |
 | `Gender` | **drop** | 42.7% vs 43.9% satisfied, near-zero mutual information. |
 
 ### 3. Trip
@@ -49,7 +49,7 @@ The 22 raw features split into five groups. The service ratings form three clust
 | Column | Decision | Why |
 |---|---|---|
 | `Departure Delay in Minutes` | keep | Has no missing values. `log1p` or bin (0 / 1–15 / >15) for linear models. |
-| `Arrival Delay in Minutes` | **drop** (or merge into one feature) | Duplicates departure delay and is the only column with missing values (0.3%). If kept, fill missing values from departure delay. |
+| `Arrival Delay in Minutes` | **drop** | Duplicates departure delay and is the only column with missing values (0.3%), so dropping it also removes the need for imputation. |
 
 ### 5. Service ratings (14 columns, scale 1–5, `0` = not applicable)
 
@@ -68,30 +68,42 @@ The most similar pairs: `Cleanliness` ↔ `Inflight entertainment` (0.69), `Infl
 |---|---|---|
 | `Online boarding`, `Inflight wifi service`, `Inflight entertainment`, `Seat comfort` | keep | Top four ratings by correlation and mutual information. |
 | `Leg room service`, `On-board service`, `Cleanliness`, `Baggage handling`, `Inflight service`, `Checkin service`, `Ease of Online booking`, `Food and drink` | keep | Moderate signal. Correlated within their cluster but not redundant. |
-| `Departure/Arrival time convenient` | keep for now (weak) | Corr −0.05 and near the bottom on mutual information. Second drop candidate in this group. |
-| `Gate location` | **drop candidate** | Corr 0.00 with the target. It correlates ~0.5 with booking and time-convenient, so it adds noise to that cluster without adding signal. |
+| `Departure/Arrival time convenient` | keep (weak) | Corr −0.05 and near the bottom on mutual information, but dropping it gives no real gain in any model (see [Drop test](#drop-test)). |
+| `Gate location` | keep (weak) | Corr 0.00 with the target, but dropping it gives no real gain in any model (see [Drop test](#drop-test)). |
 
-**Cluster averages are optional.** A per-cluster mean (booking, comfort, crew) could replace the 12 clustered columns in a compact linear model. With L2 regularization or tree models it isn't needed.
+**Cluster averages are optional.** A per-cluster mean (booking, comfort, crew) could replace the 12 clustered columns in a compact linear model. With a regularized linear model or trees it isn't needed.
 
 ### Summary
 
 | | Columns |
 |---|---|
 | **Drop** | `Unnamed: 0`, `id`, `Arrival Delay in Minutes` (redundant with departure delay), `Gender` (almost no signal) |
-| **Drop candidates** (confirm with feature importance / ablation) | `Gate location`, then `Departure/Arrival time convenient` |
-| **Keep** | `Customer Type`, `Age`, `Type of Travel`, `Class`, `Flight Distance`, `Departure Delay in Minutes`, and the remaining 12 ratings |
+| **Keep** | `Customer Type`, `Age`, `Type of Travel`, `Class`, `Flight Distance`, `Departure Delay in Minutes`, and all 14 ratings |
 
-For tree models, dropping the weak columns should change little: trees mostly ignore uninformative features. The decision matters mainly for the logistic regression baseline. Drop candidates stay in until feature importance or an ablation in CV confirms they don't help.
+### Drop test
+
+`Gate location` and `Departure/Arrival time convenient` were drop candidates because of their near-zero correlation with the target. **Dropping them is unnecessary, so both stay.** Change in mean accuracy when they are removed from the baselines (20,000-row sample, 5-fold CV repeated with 3 shuffles, 15 folds in total):
+
+| Model | Accuracy with both | Drop `Gate location` | Drop `Departure/Arrival time convenient` | Drop both |
+|---|---|---|---|---|
+| Logistic regression (lasso) | 0.9025 | +0.0003 | −0.0006 | −0.0036 |
+| k-nearest neighbors | 0.9286 | −0.0001 | −0.0010 | −0.0011 |
+| Decision tree | 0.9343 | +0.0004 | +0.0003 | +0.0002 |
+| Random forest (`min_samples_leaf=10`) | 0.9415 | −0.0005 | +0.0005 | −0.0003 |
+| Random forest (default) | 0.9530 | −0.0005 | −0.0002 | −0.0007 |
+| Logistic regression (polynomial) | 0.9429 | −0.0004 | +0.0003 | −0.0011 |
+
+No drop gains even 0.001, and dropping both makes the lasso worse in all 15 folds. Dropping `Departure/Arrival time convenient` here also removes its "rating is `0`" column. This was a one-off check that is not saved in a notebook or in `reports/`.
 
 ## Baselines
 
 Step-by-step notebook: [`notebooks/02_baselines.ipynb`](notebooks/02_baselines.ipynb).
 
-The reference point for later improvements: simple models on the same minimally preprocessed data, with at most one setting changed from the library defaults so that none of them clearly overfits. The polynomial logistic regression is an experiment on top of that. Scores are means over 5-fold stratified CV on the train split (± is the standard deviation across folds). The test split has not been used.
+The reference point for later improvements: simple models on the same minimally preprocessed data, with at most one setting changed from the library defaults so that none of them clearly overfits. The polynomial logistic regression is an experiment on top of that. Scores are means over 5-fold stratified CV on the train split (± is the standard deviation across folds). The test split was not used here.
 
 Preprocessing (`src/preprocessing.py`):
 
-- **Drop** `Unnamed: 0`, `id`, `Arrival Delay in Minutes`, `Gender`. The drop candidates (`Gate location`, `Departure/Arrival time convenient`) stay in.
+- **Drop** `Unnamed: 0`, `id`, `Arrival Delay in Minutes`, `Gender`. The weak ratings `Gate location` and `Departure/Arrival time convenient` stay in (see [Drop test](#drop-test)).
 - **No imputation.** Arrival delay was the only column with missing values. The `0` = "not applicable" ratings (7.9% of rows) stay as `0`.
 - **"Rating is `0`" columns** for the six ratings with more than 100 zeros in train: wifi, time convenient, online booking, food and drink, online boarding, leg room. The other eight have at most 14 zeros.
 - One-hot encode categoricals, standardize numerics and the "rating is `0`" columns.
@@ -109,7 +121,7 @@ Settings: for overfitting models, one parameter is raised to the weakest setting
 | Logistic regression (lasso) | `alpha=30` | 0.9031 ± 0.0048 | 0.8877 | 0.9643 | 0.9029 | 0.000 |
 | Dummy (majority class) | – | 0.5666 ± 0.0001 | 0.0000 | 0.5000 | 0.5666 | 0.000 |
 
-**Lasso sets 3 of 28 weights to 0** at practically no cost in accuracy: `Class_Eco`, `Age` and the "rating is `0`" column of `Food and drink`. A zero only means the linear model does not need the feature: `Age` matters, but its effect is not a straight line. The drop candidates `Gate location` and `Departure/Arrival time convenient` both keep a weight.
+**Lasso sets 3 of 28 weights to 0** at practically no cost in accuracy: `Class_Eco`, `Age` and the "rating is `0`" column of `Food and drink`. A zero only means the linear model does not need the feature: `Age` matters, but its effect is not a straight line. The weak ratings `Gate location` and `Departure/Arrival time convenient` both keep a weight.
 
 **Polynomial features help logistic regression.** Interactions between features lift the lasso from 0.903 to 0.940, and interactions plus squares to 0.943, with a gain in every fold. The gain does not come from the `0` ratings: on passengers without any, it is 4.4 points (0.898 → 0.943). The lead over the regularized forest is within the spread between folds, and the default forest (0.952) is still better.
 
@@ -125,70 +137,70 @@ With library defaults the overfitting models scored:
 
 These were validation scores too, so they were not inflated by the memorization. The default forest really is 1.1 points better on unseen folds than the regularized one: **a tuned forest should beat 0.9518, not just 0.9410.**
 
-To compare a new model fairly, score it with `evaluate()` from `src/evaluation.py`, which uses the same folds. Per-fold scores are in `reports/baseline_folds.csv`.
+Per-fold scores are in `reports/baseline_folds.csv`.
 
-## Directions
+**What the baselines get wrong.** Passengers with a wifi rating of 4 are 19% of the sample but cause 52–73% of each model's errors. Every model also misses satisfied passengers more often than it wrongly predicts satisfaction.
 
-Each direction starts from one baseline model, fixes what holds that model back, and ends with one tuned pipeline. Comparing the finalists on the same folds gives the final setup. Everything here is a plan: nothing below has been tested yet unless a score is given.
+## Tuned models
 
-| # | Baseline model | Start (CV accuracy) | What holds it back | Main lever |
-|---|---|---|---|---|
-| [A](#a-logistic-regression-build-the-non-linearity-by-hand) | Logistic regression (lasso) | 0.9031 | Cannot express curves or interactions | Feature engineering |
-| [B](#b-k-nearest-neighbors-fix-the-distance) | k-nearest neighbors | 0.9293 | Every feature counts equally in the distance, even noise | Feature selection and weighting |
-| [C](#c-decision-tree-control-the-growth) | Decision tree | 0.9322 | One tree is unstable; only leaf size is limited so far | Pruning |
-| [D](#d-random-forest-tune-and-regularize) | Random forest | 0.9410 (default: 0.9518) | Weak features dilute the random splits; leaf limit costs accuracy | `max_features`, leaf size |
+Each model was tuned on the 20,000-row sample and then cross-validated on all 103,904 training rows, with the same preprocessing, folds and metrics as the baselines. The decision tree's pruning strength was chosen again on all rows, because it depends on the number of rows.
 
-**Suggested order:** D → A → C → B. D is the likeliest winner. A and C are worth finishing even if they lose, because they are the interpretable models for the report.
+### What was optimized
 
-### A. Logistic regression: build the non-linearity by hand
+| Model | What held the baseline back | What changed |
+|---|---|---|
+| [Random forest](src/models/random_forest.py) | The leaf limit closed the train–validation gap but cost accuracy | No leaf limit, half of the features offered at each split (`max_features=0.5`), entropy instead of Gini, 200 trees |
+| [Logistic regression](src/models/logistic_regression.py) | A linear model cannot bend, and ratings entered as plain numbers | One-hot ratings, splines for `Age` and `Flight Distance`, and each rating combined with customer type, travel type, class, wifi and online boarding, on top of the polynomial features (`alpha=10`) |
+| [Decision tree](src/models/decision_tree.py) | The leaf limit also blocked useful small splits | Cost-complexity pruning instead (`ccp_alpha=0.0001`), entropy instead of Gini |
+| [k-nearest neighbors](src/models/knn.py) | Every feature counted equally in the distance, even noise | Features weighted by random forest importance (learned inside each fold), Manhattan distance, closer neighbors count more (`n_neighbors=11`) |
 
-- **Why:** train and validation accuracy are equal (0.903), so it needs better features, not more regularization. A first test confirms it: squares and interactions of all features reach 0.943. The goal now is to match that with fewer, readable features.
-- **Data:** add one group at a time, in this order:
-  1. Squares of the ratings.
-  2. `Class × Type of Travel` and `Customer Type × Type of Travel` interactions.
-  3. Splines or bins for `Age`; `log1p` for `Flight Distance`; delay as 0 / 1–15 / >15 minutes.
-  4. Interactions between `Type of Travel` and the top ratings (online boarding, wifi).
-- **Model:** tune the lasso `alpha` on a log scale (1–1000) and check which of the new features keep a non-zero weight.
-- **Done when:** a new feature group no longer improves the score. Keep the result as the interpretable reference.
+### Scores
 
-### B. k-nearest neighbors: fix the distance
+Accuracy is the mean over 5-fold CV (± is the standard deviation across folds). F1 and ROC-AUC are for all rows.
 
-- **Why:** after standardization, `Gate location` weighs as much as `Online boarding`.
-- **Data:** `log1p` distance and delay; remove `Gate location` and `Departure/Arrival time convenient` one by one. Then multiply the scaled features by their mutual information, computed inside the fold. As an alternative, replace the correlated clusters with cluster means or PCA.
-- **Model:** tune `n_neighbors` (5–50), `weights` (uniform, distance) and `p` (1, 2).
-- **Done when:** it is clear whether weighting closes the gap to the forest. If not, stop: prediction is also slow on this much data.
+| Model | Baseline (20k rows) | Tuned (20k rows) | Tuned (all rows) | F1 | ROC-AUC |
+|---|---|---|---|---|---|
+| **Random forest** | 0.9410 | 0.9565 | **0.9643 ± 0.0009** | 0.9580 | 0.9949 |
+| Logistic regression | 0.9428 | 0.9572 | 0.9598 ± 0.0012 | 0.9529 | 0.9936 |
+| Decision tree | 0.9322 | 0.9456 | 0.9595 ± 0.0009 | 0.9523 | 0.9921 |
+| k-nearest neighbors | 0.9293 | 0.9416 | 0.9516 ± 0.0008 | 0.9433 | 0.9881 |
 
-### C. Decision tree: control the growth
+The logistic regression baseline is the polynomial one. The decision tree's 20,000-row score uses `ccp_alpha=0.0005`. The scores for all rows are saved in `reports/tuned_summary.csv` and, per fold, in `reports/tuned_folds.csv`, except for the logistic regression: its scores come from an earlier run with the same features and settings, which was not repeated because it takes over 30 minutes.
 
-- **Why:** the default tree had a 7-point gap between train (1.00) and validation (0.9312) accuracy. `min_samples_leaf=20` already cuts it to 1.6 points (0.9322); joint tuning may do better.
-- **Data:** no scaling, `log1p` or bins needed.
-- **Model:** tune `min_samples_leaf` (5–100) and `max_depth` (6–20), or prune with `ccp_alpha`. Compare `gini` and `entropy`.
-- **Done when:** the gap is small without losing validation accuracy. Also save a shallow tree (depth 3–4) as a readable picture of the main rules.
+- **The random forest is the best model.** A train accuracy of 1.0 is normal for it: each tree memorizes its rows, and averaging cancels most of that. It is therefore judged by validation accuracy only.
+- **More rows help the forest, tree and k-NN**, by 0.8, 1.4 and 1.0 points. The logistic regression gains only 0.3.
+- **Logistic regression was limited by its features.** With the extended set it matches the pruned tree, but it uses well over 1,000 columns and is by far the slowest model to train.
+- **The decision tree is the best simple alternative**: about 0.5 points behind the forest, and it trains in about a second.
 
-### D. Random forest: tune and regularize
+Two one-off checks, not saved in the repository, put the forest in context. Gradient boosting (`HistGradientBoostingClassifier`) reached 0.9647, so about 0.965 looks like the practical ceiling with these features. The forest with default settings scored 0.9623 on all rows, so most of its strength comes from the data and only 0.2 points from tuning.
 
-- **Why:** it is the best model so far with default settings (0.9518; 0.9410 regularized). The tuned forest has to beat 0.9518.
-- **Data:** use permutation importance on validation folds to test the drop candidates.
-- **Model:** set `n_estimators` to 300–500, then tune `max_features` (`sqrt`, 0.3, 0.5), `min_samples_leaf` (1–10) and `max_depth`. Try `ExtraTreesClassifier` with the same settings.
-- **Done when:** more trees or a wider search no longer help. A train accuracy near 1.0 is normal for a forest, so judge it by validation score only.
+The settings were chosen on the same folds that are reported here, which makes the CV scores slightly optimistic. The test split gives the independent check.
 
-### Choosing the final setup
+## Final test
 
-1. **Same folds:** score every experiment with `evaluate()`, and keep all fitted steps (fills, scaling, feature selection, weights) inside the pipeline.
-2. **One change at a time:** settle the data first, then tune the model on the winning data.
-3. **Keep a change only if it is real:** mean accuracy rises by at least 0.001 and at least 4 of the 5 folds improve. Use ROC-AUC, then F1, to break ties; if still tied, take the simpler setup.
-4. **Log every run** in `reports/`, including the ones that did not help.
-5. **Retest the winning data steps** on the other finalists when they apply. The best setup may combine one direction's features with another direction's model.
-6. **Test split once:** choose the winner on CV, refit it on all of train, then score it on test a single time. Many experiments on the same folds make CV scores slightly optimistic, so expect test to be a little lower.
+The forest was fitted on all training rows and scored on the 25,976 test rows (`src/final_test.py`, saved in `reports/final_test.csv`):
 
-Results (tuned CV scores, fill in as directions finish):
+| | Accuracy | F1 (satisfied) | ROC-AUC |
+|---|---|---|---|
+| Cross-validation on train | 0.9643 | 0.9580 | 0.9949 |
+| **Test split** | **0.9645** | **0.9589** | **0.9949** |
 
-| Direction | Best data setup | Best parameters | Accuracy | F1 | ROC-AUC | Verdict |
-|---|---|---|---|---|---|---|
-| A. Logistic regression | | | | | | |
-| B. k-nearest neighbors | | | | | | |
-| C. Decision tree | | | | | | |
-| D. Random forest | | | | | | |
+The two agree, so there is no sign that tuning overfitted the validation folds.
+
+| | Predicted dissatisfied | Predicted satisfied |
+|---|---|---|
+| **Actually neutral or dissatisfied** | 14,302 | 271 |
+| **Actually satisfied** | 651 | 10,752 |
+
+- **The model is cautious about predicting satisfaction.** It misses 5.7% of satisfied passengers but wrongly calls only 1.9% of the others satisfied.
+- **A wifi rating of 4 is still the hard case.** These passengers are 19% of the test split and cause 82% of the errors (757 of 922). Their error rate is 15.2%, against at most 1.3% for every other wifi rating.
+- **The most important features** are `Online boarding`, `Inflight wifi service`, `Type of Travel` and business class, in line with the EDA.
+
+## Possible improvements
+
+- Design features for passengers with a wifi rating of 4, where almost all remaining errors are.
+- Tune the decision threshold inside CV, since the model misses satisfied passengers more often than the reverse.
+- Draw a shallow tree (depth 3–4) as a readable picture of the main rules.
 
 ## Project structure
 
@@ -200,11 +212,17 @@ Results (tuned CV scores, fill in as directions finish):
 ├── notebooks/
 │   ├── 01_eda.ipynb      # exploratory data analysis
 │   └── 02_baselines.ipynb  # baseline models on minimal preprocessing
-├── reports/              # baseline scores (per fold and mean)
+├── reports/              # baseline, tuned and final test scores
 ├── src/
 │   ├── download_data.py  # fetches the Kaggle dataset into data/raw/
+│   ├── preprocessing.py  # column drops, encoding, scaling, "rating is 0" columns, row sampling
 │   ├── evaluation.py     # shared CV folds and metrics
-│   └── preprocessing.py  # column drops, encoding, scaling, "rating is 0" columns, row sampling
+│   ├── models/           # tuned models; each file exports build_model()
+│   │   ├── random_forest.py
+│   │   ├── logistic_regression.py
+│   │   ├── decision_tree.py
+│   │   └── knn.py
+│   └── final_test.py     # scores the final model on test
 ├── pyproject.toml        # dependencies and the `download-data` command
 └── uv.lock
 ```
@@ -225,15 +243,31 @@ The download uses `kagglehub`. Public datasets usually download without login. I
 
 ## Usage
 
-Open the EDA notebook with JupyterLab:
+Use a tuned model in Python (from the project root):
 
-```bash
-uv run jupyter lab notebooks/01_eda.ipynb
+```python
+from src.models.random_forest import build_model
+from src.preprocessing import load_split
+
+X, y = load_split("train")
+model = build_model().fit(X, y)
 ```
 
-Or open it in VS Code and select the `.venv` interpreter as the kernel. The notebook reads data from `../data/raw/`, so run the download step first.
+Reproduce the final test scores:
 
-Re-run the baselines notebook from the command line (also rewrites `reports/`; about 5 minutes with `N_ROWS = None`, faster on the default sample):
+```bash
+uv run python -m src.final_test  # final model on the test split
+```
+
+Open the notebooks with JupyterLab:
+
+```bash
+uv run jupyter lab notebooks/
+```
+
+Or open them in VS Code and select the `.venv` interpreter as the kernel. Both notebooks read from `data/raw/`, so run the download step first.
+
+Re-run the baselines notebook from the command line (also rewrites `reports/`). The polynomial models take most of the time, and all rows (`N_ROWS = None`) take much longer than the default sample:
 
 ```bash
 uv run jupyter nbconvert --to notebook --execute --inplace notebooks/02_baselines.ipynb

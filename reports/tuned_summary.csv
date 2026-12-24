@@ -1,0 +1,4 @@
+model,accuracy,accuracy_std,f1,roc_auc,train_accuracy,fit_seconds
+random_forest,0.9643,0.0009,0.9580,0.9949,1.0000,47.5590
+decision_tree,0.9595,0.0009,0.9523,0.9921,0.9641,0.8471
+knn,0.9516,0.0008,0.9433,0.9881,1.0000,7.4768

@@ -13,8 +13,13 @@ def make_cv() -> StratifiedKFold:
     return StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
 
 
-def evaluate(pipeline: BaseEstimator, X: pd.DataFrame, y: pd.Series) -> pd.DataFrame:
-    """Cross-validate a full pipeline; return one row of scores per fold."""
+def evaluate(
+    pipeline: BaseEstimator, X: pd.DataFrame, y: pd.Series, n_jobs: int = -1
+) -> pd.DataFrame:
+    """Cross-validate a full pipeline; return one row of scores per fold.
+
+    `n_jobs` is the number of folds run in parallel (-1: one per CPU core).
+    """
     scores = cross_validate(
         pipeline,
         X,
@@ -22,7 +27,7 @@ def evaluate(pipeline: BaseEstimator, X: pd.DataFrame, y: pd.Series) -> pd.DataF
         cv=make_cv(),
         scoring=METRICS,
         return_train_score=True,
-        n_jobs=-1,
+        n_jobs=n_jobs,
         error_score="raise",
     )
     return pd.DataFrame(

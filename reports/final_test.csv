@@ -1,0 +1,8 @@
+metric,value
+accuracy,0.9645
+f1,0.9589
+roc_auc,0.9949
+true_negatives,14302
+false_positives,271
+false_negatives,651
+true_positives,10752
