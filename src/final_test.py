@@ -10,9 +10,7 @@ import pandas as pd
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, roc_auc_score
 
 from src.models.random_forest import build_model
-from src.preprocessing import RAW_DIR, load_split
-
-REPORTS = RAW_DIR.parents[1] / "reports"
+from src.preprocessing import load_split
 
 
 def main() -> None:
@@ -37,9 +35,7 @@ def main() -> None:
             "true_positives": tp,
         }
     )
-    REPORTS.mkdir(exist_ok=True)
     result = pd.concat([scores.round(4).astype(str), counts.astype(str)])
-    result.rename_axis("metric").to_csv(REPORTS / "final_test.csv", header=["value"])
     print(result.to_string())
 
     wrong = pd.Series(predicted != y_test.to_numpy(), index=X_test.index)
