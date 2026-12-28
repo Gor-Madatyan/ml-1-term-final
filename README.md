@@ -10,8 +10,8 @@ Dataset: [Airline Passenger Satisfaction](https://www.kaggle.com/datasets/teejma
 
 - **The classes are fairly balanced:** 57% neutral or dissatisfied, 43% satisfied.
 - **Travel type and class matter most among the trip features.** 58% of business travelers are satisfied, but only 10% of personal ones. By class: Business 69%, Eco Plus 25%, Eco 19%.
-- **`Online boarding` is the strongest single feature** (correlation 0.57 with the target), followed by the entertainment, seat comfort and wifi ratings.
-- **The effect of age is not a straight line.** Satisfaction peaks at 40–59 (58%) and is much lower for passengers aged 20 or under (20%) and 60 or over (27%).
+- **`Online boarding` is the strongest single feature** (correlation 0.57 with the target), followed by the entertainment, wifi and seat comfort ratings.
+- **The effect of age is not a straight line.** Satisfaction peaks in middle age and is much lower for the youngest and oldest passengers.
 - **A rating of `0` means "not applicable", not a bad score.** Almost everyone with a wifi rating of `0` is satisfied, so the models get extra columns that mark these zeros.
 - **Four columns were dropped:** the two identifiers, `Gender` (almost no signal) and `Arrival Delay in Minutes` (96.5% correlated with departure delay, and the only column with missing values).
 

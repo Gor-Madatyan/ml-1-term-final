@@ -44,7 +44,7 @@ RATINGS = [
     "Inflight service",
     "Cleanliness",
 ]
-# Ratings with more than 100 zeros in the train split; the others have at most 14.
+# Ratings that get an "is 0" column; the others have too few zeros to learn from.
 ZERO_FLAGS = [
     "Inflight wifi service",
     "Departure/Arrival time convenient",

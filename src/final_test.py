@@ -59,7 +59,7 @@ def final_test(build_model: Callable[[], Pipeline]) -> None:
 
 def main() -> None:
     # Or: "decision_tree", "logistic_regression", "knn"
-    final_test(MODELS["knn"])
+    final_test(MODELS["random_forest"])
 
 
 if __name__ == "__main__":

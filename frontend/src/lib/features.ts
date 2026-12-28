@@ -67,7 +67,7 @@ export const CHOICES = {
 /** `max` is the API limit; `sliderMax` keeps the slider useful for rare long delays. */
 export const NUMBERS: Record<NumberField, { min: number; max: number; sliderMax: number; unit: string }> = {
   age: { min: 7, max: 85, sliderMax: 85, unit: 'years' },
-  flight_distance: { min: 31, max: 4983, sliderMax: 4983, unit: 'miles' },
+  flight_distance: { min: 31, max: 4983, sliderMax: 4983, unit: '' },
   departure_delay: { min: 0, max: 1592, sliderMax: 240, unit: 'min' },
 }
 
@@ -106,6 +106,6 @@ export function describeStep({ field, op, value }: PathStep): string {
   if (op === 'is') return 'not applicable'
   if (op === 'is_not') return 'was rated'
   const shown = value.toLocaleString('en')
-  const unit = field in NUMBERS && field !== 'age' ? ` ${NUMBERS[field as NumberField].unit}` : ''
+  const unit = field === 'departure_delay' ? ` ${NUMBERS[field].unit}` : ''
   return op === 'at_least' ? `${shown}${unit} or more` : `${shown}${unit} or less`
 }
