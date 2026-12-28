@@ -80,7 +80,7 @@ If the download asks for credentials, create a Kaggle API token and save it as `
 Fit the final model and score it on the test split:
 
 ```bash
-uv run python -m src.final_test
+uv run final-test
 ```
 
 Open the EDA and baseline notebooks:

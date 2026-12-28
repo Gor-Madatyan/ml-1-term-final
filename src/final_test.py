@@ -1,6 +1,6 @@
 """Fit the final model on all of train and score it on the test split.
 
-    uv run python -m src.final_test
+    uv run final-test
 
 The model was chosen by cross-validation on train. Do not use these scores to choose
 or tune anything, otherwise the test split stops being a fair check.

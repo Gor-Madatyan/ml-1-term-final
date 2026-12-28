@@ -30,6 +30,7 @@ dev = [
 
 [project.scripts]
 download-data = "src.download_data:main"
+final-test = "src.final_test:main"
 
 [build-system]
 requires = ["hatchling"]
