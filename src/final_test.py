@@ -38,7 +38,7 @@ def main() -> None:
     result = pd.concat([scores.round(4).astype(str), counts.astype(str)])
     print(result.to_string())
 
-    wrong = pd.Series(predicted != y_test.to_numpy(), index=X_test.index)
+    wrong = y_test != predicted
     by_wifi = wrong.groupby(X_test["Inflight wifi service"]).agg(
         ["size", "sum", "mean"]
     )
